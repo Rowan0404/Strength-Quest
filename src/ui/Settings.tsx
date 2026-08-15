@@ -1,262 +1,51 @@
 import React, { useState } from 'react';
-import { buildRecurringICS } from '../lib/ics';
-import { downloadText, sessionsToCSV, sessionToShareText, mealLogsToCSV } from '../lib/exporters';
-import { listSessions, listMealLogs } from '../lib/db';
+import { downloadText, sessionsToCSV, sessionToShareText } from '../lib/exporters';
+import { listSessions, listProteinEntries, listCardio } from '../lib/db';
+import { isoToday } from '../lib/plan';
 
 export default function Settings({ ctx }:{ ctx:any }){
-  const [startDateISO, setStartDateISO] = useState(ctx.settings.startDateISO);
-  const [preferredTime, setPreferredTime] = useState(ctx.settings.preferredTime);
+  const today=isoToday(ctx.settings.timezone??'America/Halifax');
   const [unit, setUnit] = useState(ctx.settings.unit);
-
-  const [nutritionMode, setNutritionMode] = useState(ctx.settings.nutritionMode ?? 'auto_strength_days');
-
-  const [restCalories, setRestCalories] = useState(String(ctx.settings.restDayTargets?.calorieTarget ?? 1450));
-  const [restProtein, setRestProtein] = useState(String(ctx.settings.restDayTargets?.proteinTarget ?? 130));
-  const [restCarbs, setRestCarbs] = useState(String(ctx.settings.restDayTargets?.carbsTarget ?? 120));
-  const [restFat, setRestFat] = useState(String(ctx.settings.restDayTargets?.fatTarget ?? 50));
-
-  const [strCalories, setStrCalories] = useState(String(ctx.settings.strengthDayTargets?.calorieTarget ?? 1550));
-  const [strProtein, setStrProtein] = useState(String(ctx.settings.strengthDayTargets?.proteinTarget ?? 130));
-  const [strCarbs, setStrCarbs] = useState(String(ctx.settings.strengthDayTargets?.carbsTarget ?? 150));
-  const [strFat, setStrFat] = useState(String(ctx.settings.strengthDayTargets?.fatTarget ?? 50));
-
-  const [usdaApiKey, setUsdaApiKey] = useState(String(ctx.settings.usdaApiKey ?? ''));
-  const [cardioGoal, setCardioGoal] = useState(String(ctx.settings.cardioGoalMinPerWeek ?? 240));
-  const [programStartWeek, setProgramStartWeek] = useState(String(ctx.settings.programStartWeek ?? 4));
-  const [displayWeeksTotal, setDisplayWeeksTotal] = useState(String(ctx.settings.displayWeeksTotal ?? 9));
-  const [waterGoalMl, setWaterGoalMl] = useState(String(ctx.settings.waterGoalMl ?? 2000));
+  const [protein, setProtein] = useState(String(ctx.settings.restDayTargets?.proteinTarget ?? 110));
+  const [water, setWater] = useState(String(ctx.settings.waterGoalMl ?? 2000));
   const [timezone, setTimezone] = useState(String(ctx.settings.timezone ?? 'America/Halifax'));
   const [savedMsg, setSavedMsg] = useState('');
+  const [strengthGoal,setStrengthGoal]=useState(String(ctx.settings.weeklyStrengthGoal??2));
+  const [coreGoal,setCoreGoal]=useState(String(ctx.settings.weeklyCoreGoal??2));
+  const [cardioGoal,setCardioGoal]=useState(String(ctx.settings.cardioGoalMinPerWeek??150));
+  const [stretchGoal,setStretchGoal]=useState(String(ctx.settings.weeklyStretchGoal??4));
+  const [pauses,setPauses]=useState<Record<string,boolean>>(()=>{const saved={...(ctx.settings.categoryPaused??{})};for(const key of ['strength','core','cardio','stretch'])if(ctx.settings.categoryPauseUntil?.[key]>=today)(saved as any)[key]=true;return saved;});
+  const [trackIronB12,setTrackIronB12]=useState(ctx.settings.trackIronB12??true),[trackOcp,setTrackOcp]=useState(ctx.settings.trackOcp??true),[trackCreatine,setTrackCreatine]=useState(ctx.settings.trackCreatine??true);
+  const [hipThrustGoal,setHipThrustGoal]=useState(String(ctx.settings.hipThrustGoalWeight??135));
+  async function setCategoryPaused(category:string,value:boolean){
+    const next={...pauses,[category]:value},history=(ctx.settings.categoryPauseHistory??[]).map((x:any)=>({...x}));
+    if(value&&!history.some((x:any)=>x.category===category&&!x.endISO))history.push({category,startISO:today});
+    if(!value){const active=[...history].reverse().find((x:any)=>x.category===category&&!x.endISO);if(active)active.endISO=today;}
+    setPauses(next);await ctx.updateSettings({...ctx.settings,categoryPaused:next,categoryPauseUntil:{},categoryPauseHistory:history});await ctx.reload();
+  }
 
   async function save(){
-    const next = {
-      ...ctx.settings,
-      startDateISO,
-      preferredTime,
-      unit,
-      nutritionMode,
-      restDayTargets: {
-        calorieTarget: Number(restCalories),
-        proteinTarget: Number(restProtein),
-        carbsTarget: Number(restCarbs),
-        fatTarget: Number(restFat),
-      },
-      strengthDayTargets: {
-        calorieTarget: Number(strCalories),
-        proteinTarget: Number(strProtein),
-        carbsTarget: Number(strCarbs),
-        fatTarget: Number(strFat),
-      },
-      usdaApiKey,
-      cardioGoalMinPerWeek: Number(cardioGoal),
-      programStartWeek: Number(programStartWeek),
-      displayWeeksTotal: Number(displayWeeksTotal),
-      waterGoalMl: Number(waterGoalMl),
-      timezone
-    };
-    await ctx.updateSettings(next);
-    await ctx.reload();
-    setSavedMsg('Saved ✅'); setTimeout(()=>setSavedMsg(''), 1600);
+    const proteinTarget = Math.max(1, Number(protein) || 110);
+    await ctx.updateSettings({ ...ctx.settings, unit, timezone,
+      waterGoalMl: Math.max(250, Number(water) || 2000), nutritionMode:'single',
+      restDayTargets:{calorieTarget:0,proteinTarget,carbsTarget:0,fatTarget:0},
+      strengthDayTargets:{calorieTarget:0,proteinTarget,carbsTarget:0,fatTarget:0}, cardioGoalMinPerWeek:Math.max(0,Number(cardioGoal)||0),
+      weeklyStrengthGoal:Math.max(0,Number(strengthGoal)||0),weeklyCoreGoal:Math.max(0,Number(coreGoal)||0),weeklyStretchGoal:Math.max(0,Number(stretchGoal)||0),categoryPaused:pauses,categoryPauseUntil:{},trackIronB12,trackOcp,trackCreatine,hipThrustGoalWeight:Math.max(1,Number(hipThrustGoal)||135) });
+    await ctx.reload(); setSavedMsg('Saved ✓'); setTimeout(()=>setSavedMsg(''),1600);
   }
+  async function exportWorkouts(){const x=await listSessions();downloadText('strength-quest-workouts.csv',sessionsToCSV(x),'text/csv');}
+  async function exportProtein(){const x=await listProteinEntries();const csv=['date,grams,time',...x.sort((a,b)=>a.createdAt-b.createdAt).map(v=>`${v.isoDate},${v.grams},${new Date(v.createdAt).toISOString()}`)].join('\n');downloadText('strength-quest-protein.csv',csv,'text/csv');}
+  async function exportCardio(){const x=await listCardio();const csv=['date,type,minutes,note',...x.sort((a,b)=>a.isoDate.localeCompare(b.isoDate)).map(v=>`${v.isoDate},${v.type},${v.minutes},${JSON.stringify(v.note??'')}`)].join('\n');downloadText('strength-quest-cardio.csv',csv,'text/csv');}
+  async function exportLatest(){const x=(await listSessions()).sort((a,b)=>a.isoDate.localeCompare(b.isoDate)).at(-1);if(x)downloadText(`strength-quest-${x.isoDate}.txt`,sessionToShareText(x),'text/plain');}
 
-  async function exportWorkoutsCSV(){
-    const sessions = await listSessions();
-    downloadText('strength-quest-workouts.csv', sessionsToCSV(sessions), 'text/csv');
-  }
-
-  async function exportMealsCSV(){
-    const logs = await listMealLogs();
-    downloadText('strength-quest-meals.csv', mealLogsToCSV(logs), 'text/csv');
-  }
-
-  async function exportLatestSummary(){
-    const sessions = await listSessions();
-    const s = sessions.sort((a:any,b:any)=> a.isoDate.localeCompare(b.isoDate)).slice(-1)[0];
-    if (!s) return setSavedMsg('No sessions yet.'); setTimeout(()=>setSavedMsg(''), 1800);
-    downloadText(`strength-quest-${s.isoDate}.txt`, sessionToShareText(s), 'text/plain');
-  }
-
-  function addCalendar(){
-    const ics = buildRecurringICS({
-      title: 'Wizard Training: Strength Quest (Strength Days)',
-      startDateISO,
-      byDays: ['SU','TH'] as any,
-      timeHHMM: preferredTime,
-      durationMin: 45,
-      url: location.href,
-      alarmMinBefore: 10
-    });
-    downloadText('strength-quest-strength-reminders.ics', ics, 'text/calendar');
-  }
-
-  return (
-    <div className="container">
-      <div className="card hero">
-        <div className="h1">⚙️ Settings</div>
-        <div className="muted">Device-only · offline-first · high-contrast</div>
-      </div>
-
-      <div style={{height:12}} />
-
-      <div className="card">
-        <div className="h2" style={{marginTop:0}}>Training schedule</div>
-        <div className="row">
-          <div className="pill teal">Strength days: Sunday + Thursday</div>
-          <div className="pill orchid">Time: {preferredTime}</div>
-        </div>
-
-        <div style={{height:10}} />
-
-        <div className="row">
-          <label className="pill">
-            Start date&nbsp;
-            <input className="input" style={{width:160}} type="date" value={startDateISO} onChange={(e)=>setStartDateISO(e.target.value)} />
-          </label>
-
-          <label className="pill">
-            Preferred time&nbsp;
-            <input className="input" style={{width:120}} type="time" value={preferredTime} onChange={(e)=>setPreferredTime(e.target.value)} />
-          </label>
-
-          <label className="pill">
-            Unit&nbsp;
-            <select className="input" style={{width:120}} value={unit} onChange={(e)=>setUnit(e.target.value as any)}>
-              <option value="lb">lb</option>
-              <option value="kg">kg</option>
-            </select>
-          </label>
-
-          <label className="pill">
-            Program starts at week&nbsp;
-            <input className="input" style={{width:80}} inputMode="numeric" value={programStartWeek} onChange={(e)=>setProgramStartWeek(e.target.value)} />
-          </label>
-
-          <label className="pill">
-            Display weeks total&nbsp;
-            <input className="input" style={{width:80}} inputMode="numeric" value={displayWeeksTotal} onChange={(e)=>setDisplayWeeksTotal(e.target.value)} />
-          </label>
-
-          <label className="pill">
-            Water goal (mL)&nbsp;
-            <input className="input" style={{width:100}} inputMode="numeric" value={waterGoalMl} onChange={(e)=>setWaterGoalMl(e.target.value)} />
-          </label>
-
-          <label className="pill">
-            Timezone&nbsp;
-            <select className="input" style={{width:190}} value={timezone} onChange={(e)=>setTimezone(e.target.value)}>
-              <option value="America/Halifax">Atlantic (Halifax)</option>
-              <option value="America/Toronto">Eastern (Toronto)</option>
-              <option value="America/Winnipeg">Central (Winnipeg)</option>
-              <option value="America/Edmonton">Mountain (Edmonton)</option>
-              <option value="America/Vancouver">Pacific (Vancouver)</option>
-              <option value="UTC">UTC</option>
-            </select>
-          </label>
-        </div>
-
-        <div style={{marginTop:12}} className="row">
-          <button className="smallBtn primary" onClick={save}>Save</button>
-          <button className="smallBtn" onClick={addCalendar}>Add Strength Days to Calendar (ICS)</button>
-        </div>
-      </div>
-
-      <div style={{height:12}} />
-
-      <div className="card">
-        <div className="h2" style={{marginTop:0}}>Nutrition targets</div>
-        <div className="muted">Auto strength-day targets apply on Sun/Thu.</div>
-
-        <div style={{height:10}} />
-
-        <div className="row">
-          <label className="pill">Mode&nbsp;
-            <select className="input" style={{width:260}} value={nutritionMode} onChange={(e)=>setNutritionMode(e.target.value as any)}>
-              <option value="auto_strength_days">Auto: higher on strength days</option>
-              <option value="single">Single target every day</option>
-            </select>
-          </label>
-        </div>
-
-        <div style={{height:10}} />
-
-        <div className="h2">Rest-day targets</div>
-        <div className="row">
-          <label className="pill">Calories&nbsp;<input className="input" style={{width:110}} inputMode="numeric" value={restCalories} onChange={(e)=>setRestCalories(e.target.value)} /></label>
-          <label className="pill">Protein g&nbsp;<input className="input" style={{width:110}} inputMode="numeric" value={restProtein} onChange={(e)=>setRestProtein(e.target.value)} /></label>
-          <label className="pill">Carbs g&nbsp;<input className="input" style={{width:110}} inputMode="numeric" value={restCarbs} onChange={(e)=>setRestCarbs(e.target.value)} /></label>
-          <label className="pill">Fat g&nbsp;<input className="input" style={{width:110}} inputMode="numeric" value={restFat} onChange={(e)=>setRestFat(e.target.value)} /></label>
-        </div>
-
-        <div style={{height:10}} />
-
-        <div className="h2">Strength-day targets (Sun/Thu)</div>
-        <div className="row">
-          <label className="pill">Calories&nbsp;<input className="input" style={{width:110}} inputMode="numeric" value={strCalories} onChange={(e)=>setStrCalories(e.target.value)} /></label>
-          <label className="pill">Protein g&nbsp;<input className="input" style={{width:110}} inputMode="numeric" value={strProtein} onChange={(e)=>setStrProtein(e.target.value)} /></label>
-          <label className="pill">Carbs g&nbsp;<input className="input" style={{width:110}} inputMode="numeric" value={strCarbs} onChange={(e)=>setStrCarbs(e.target.value)} /></label>
-          <label className="pill">Fat g&nbsp;<input className="input" style={{width:110}} inputMode="numeric" value={strFat} onChange={(e)=>setStrFat(e.target.value)} /></label>
-        </div>
-
-        <div style={{marginTop:12}} className="row">
-          <button className="smallBtn primary" onClick={save}>Save</button>
-        </div>
-      </div>
-
-      <div style={{height:12}} />
-
-      <div className="card">
-        <div className="h2" style={{marginTop:0}}>USDA food lookup (optional)</div>
-        <div className="muted">
-          If you add a free FoodData Central API key, you can search foods (e.g., “1 cup strawberries”) and auto-fill calories/macros/iron.
-          Searches require internet, but results are cached for quick reuse.
-        </div>
-
-        <div style={{height:10}} />
-
-        <div className="row">
-          <label className="pill">
-            USDA API key&nbsp;
-            <input className="input" style={{width:320}} placeholder="paste key (optional)" value={usdaApiKey} onChange={(e)=>setUsdaApiKey(e.target.value)} />
-          </label>
-          <button className="smallBtn" onClick={save}>Save</button>
-        </div>
-
-        <div className="muted" style={{marginTop:10}}>
-          Tip: keep this blank if you prefer 100% offline. Manual entry + recent foods still works.
-        </div>
-      <div style={{height:12}} />
-
-<div className="card">
-  <div className="h2" style={{marginTop:0}}>Cardio goal</div>
-  <div className="muted">Weekly steady-state goal (used in Progress + Cardio tabs).</div>
-
-  <div style={{height:10}} />
-
-  <div className="row">
-    <label className="pill">
-      Minutes per week&nbsp;
-      <input className="input" style={{width:140}} inputMode="numeric" value={cardioGoal} onChange={(e)=>setCardioGoal(e.target.value)} />
-    </label>
-    <div className="pill teal">Default: 240 min (4 hours)</div>
-    <button className="smallBtn primary" onClick={save}>Save</button>
-  </div>
-</div>
-
-</div>
-
-      <div style={{height:12}} />
-
-      <div className="card">
-        <div className="h2" style={{marginTop:0}}>Exports</div>
-        <div className="row">
-          <button className="smallBtn" onClick={exportWorkoutsCSV}>Export workouts CSV</button>
-          <button className="smallBtn" onClick={exportMealsCSV}>Export meals CSV</button>
-          <button className="smallBtn" onClick={exportLatestSummary}>Export latest workout summary</button>
-        </div>
-        <div className="muted" style={{marginTop:10}}>
-          Everything stays on-device. Exports let you back up or share.
-        </div>
-      </div>
-    </div>
-  );
+  return <div className="container">
+    <div className="card hero"><div className="h1">Settings</div><div className="muted">Simple goals for long-term consistency</div></div>
+    <div style={{height:12}}/><div className="card"><div className="h2" style={{marginTop:0}}>Your weekly rhythm</div><div className="goalGrid">
+      <label className="statCard"><span className="statLabel">Strength · 60 min</span><input aria-label="Weekly strength target" className="input targetInput" inputMode="numeric" value={strengthGoal} onChange={e=>setStrengthGoal(e.target.value)}/><span className="muted"> per week</span></label><label className="statCard"><span className="statLabel">Cardio · minutes</span><input aria-label="Weekly cardio minutes target" className="input targetInput" inputMode="numeric" value={cardioGoal} onChange={e=>setCardioGoal(e.target.value)}/><span className="muted"> min per week</span></label><label className="statCard"><span className="statLabel">Core · 10 min</span><input aria-label="Weekly core target" className="input targetInput" inputMode="numeric" value={coreGoal} onChange={e=>setCoreGoal(e.target.value)}/><span className="muted"> per week</span></label><label className="statCard"><span className="statLabel">Stretching · 5 min</span><input aria-label="Weekly stretching target" className="input targetInput" inputMode="numeric" value={stretchGoal} onChange={e=>setStretchGoal(e.target.value)}/><span className="muted"> per week</span></label>
+    </div><div className="muted" style={{marginTop:10}}>Weekly goals, not rigid daily assignments. Move sessions to suit your energy and schedule.</div></div>
+    <div style={{height:12}}/><div className="card"><div className="h2" style={{marginTop:0}}>Pause weekly categories</div><div className="muted">Hide a goal during an injury, vacation, or planned break. Changes apply immediately and stay in place until you resume.</div><div className="pauseList">{[['strength','Strength'],['core','Core'],['cardio','Cardio'],['stretch','Stretching']].map(([key,label])=>{const active=!!pauses[key];return <div className="pauseRow" key={key}><div><strong>{label}</strong>{active&&<span>Paused</span>}</div><div className="row">{active?<button className="smallBtn" onClick={()=>void setCategoryPaused(key,false)}>Resume</button>:<button className="smallBtn" onClick={()=>void setCategoryPaused(key,true)}>Pause</button>}</div></div>})}</div></div>
+    <div style={{height:12}}/><div className="card"><div className="h2" style={{marginTop:0}}>Daily essentials</div><div className="row"><label className="pill">Protein <input className="input wideInput" inputMode="numeric" value={protein} onChange={e=>setProtein(e.target.value)}/> g/day</label><label className="pill">Water <input className="input wideInput" inputMode="numeric" value={water} onChange={e=>setWater(e.target.value)}/> mL/day</label></div><div className="h2">Medication tracking</div><div className="medicationToggles"><label><input type="checkbox" checked={trackIronB12} onChange={e=>setTrackIronB12(e.target.checked)}/><span>Iron & vitamin B12</span></label><label><input type="checkbox" checked={trackOcp} onChange={e=>setTrackOcp(e.target.checked)}/><span>OCP</span></label><label><input type="checkbox" checked={trackCreatine} onChange={e=>setTrackCreatine(e.target.checked)}/><span>Creatine</span></label></div><div className="muted" style={{marginTop:10}}>Follow your clinician’s directions when starting or stopping medications and supplements.</div></div>
+    <div style={{height:12}}/><div className="card"><div className="h2" style={{marginTop:0}}>Preferences</div><div className="row"><label className="pill">Weights <select className="input wideInput" value={unit} onChange={e=>setUnit(e.target.value)}><option value="lb">lb</option><option value="kg">kg</option></select></label><label className="pill">Hip thrust goal <input aria-label="Hip thrust weight goal" className="input wideInput" inputMode="decimal" value={hipThrustGoal} onChange={e=>setHipThrustGoal(e.target.value)}/> {unit}</label><label className="pill">Timezone <select className="input timezoneInput" value={timezone} onChange={e=>setTimezone(e.target.value)}><option value="America/Halifax">Atlantic</option><option value="America/Toronto">Eastern</option><option value="America/Winnipeg">Central</option><option value="America/Edmonton">Mountain</option><option value="America/Vancouver">Pacific</option><option value="UTC">UTC</option></select></label></div><div className="row" style={{marginTop:12}}><button className="smallBtn primary" onClick={save}>Save settings</button>{savedMsg&&<span className="pill teal">{savedMsg}</span>}</div></div>
+    <div style={{height:12}}/><div className="card"><div className="h2" style={{marginTop:0}}>Back up your history</div><div className="row"><button className="smallBtn" onClick={exportWorkouts}>Export workouts</button><button className="smallBtn" onClick={exportCardio}>Export cardio trends</button><button className="smallBtn" onClick={exportProtein}>Export protein log</button><button className="smallBtn" onClick={exportLatest}>Latest workout summary</button></div><div className="muted" style={{marginTop:10}}>Existing workout and food history remains on this device.</div></div>
+  </div>;
 }

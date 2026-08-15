@@ -12,7 +12,7 @@ export default defineConfig({
       manifest: {
         name: 'Strength Quest (Wizard Training)',
         short_name: 'Strength Quest',
-        description: 'Offline, device-only tracker for phased strength + daily core.',
+        description: 'Flexible, offline strength and weekly fitness tracker.',
         theme_color: '#000000',
         background_color: '#000000',
         display: 'standalone',

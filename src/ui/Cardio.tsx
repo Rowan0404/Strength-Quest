@@ -4,12 +4,7 @@ import type { CardioLog, CardioType } from '../lib/db';
 import { isoToday } from '../lib/plan';
 import Modal from './components/Modal';
 
-function label(t: CardioType){
-  if (t==='walk') return '🚶 Walk';
-  if (t==='incline_walk') return '⛰️ Incline walk';
-  if (t==='other') return '✨ Other';
-  return '🚴 Bike';
-}
+function label(t:CardioType){return t==='walk'?'Walk':t==='incline_walk'?'Incline walk':t==='bike'?'Cycle':'Other';}
 
 function isoWeekKeyFromISO(iso: string){
   const d = new Date(iso + 'T00:00:00Z');
@@ -30,9 +25,12 @@ export default function Cardio({ ctx }:{ ctx:any }){
   const [type, setType] = useState<CardioType>('walk');
   const [minutes, setMinutes] = useState<string>('30');
   const [note, setNote] = useState<string>('');
+  const [editingId,setEditingId]=useState('');
+  const [manageOpen,setManageOpen]=useState(false);
+  const [deleteId,setDeleteId]=useState('');
+  const [lastAdded,setLastAdded]=useState<CardioLog|null>(null);
 
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [deleteId, setDeleteId] = useState<string>('');
+  useEffect(()=>{if(!lastAdded)return;const timer=window.setTimeout(()=>setLastAdded(null),10000);return()=>window.clearTimeout(timer);},[lastAdded]);
 
   useEffect(()=>{
     (async()=>{
@@ -45,8 +43,14 @@ export default function Cardio({ ctx }:{ ctx:any }){
   const dayMinutes = useMemo(()=> day.reduce((s,x)=> s + (x.minutes||0), 0), [day]);
   const weekKey = isoWeekKeyFromISO(iso);
   const weekMinutes = useMemo(()=> all.filter(x=> isoWeekKeyFromISO(x.isoDate)===weekKey).reduce((s,x)=> s + (x.minutes||0), 0), [all, weekKey]);
-  const goal = Number(ctx.settings.cardioGoalMinPerWeek ?? 240);
-  const pct = goal>0 ? Math.min(140, Math.round((weekMinutes/goal)*100)) : 0;
+  const cardioGoal=Number(ctx.settings.cardioGoalMinPerWeek??150);
+  const sevenDayBreakdown=useMemo(()=>{
+    const end=new Date(iso+'T12:00:00'),start=new Date(end);start.setDate(start.getDate()-6);
+    const startISO=start.toISOString().slice(0,10);
+    const types:{type:CardioType;name:string}[]=[{type:'walk',name:'Walk'},{type:'incline_walk',name:'Incline walk'},{type:'bike',name:'Cycle'},{type:'other',name:'Other'}];
+    return types.map(item=>({...item,minutes:all.filter(x=>x.isoDate>=startISO&&x.isoDate<=iso&&x.type===item.type).reduce((sum,x)=>sum+Number(x.minutes||0),0)}));
+  },[all,iso]);
+  const sevenDayTotal=sevenDayBreakdown.reduce((sum,x)=>sum+x.minutes,0),sevenDayMax=Math.max(1,...sevenDayBreakdown.map(x=>x.minutes));
 
   async function refresh(){
     const c = await listCardio();
@@ -55,6 +59,7 @@ export default function Cardio({ ctx }:{ ctx:any }){
   }
 
   function openAdd(t: CardioType){
+    setEditingId('');
     setType(t);
     setMinutes('30');
     setNote('');
@@ -65,49 +70,45 @@ export default function Cardio({ ctx }:{ ctx:any }){
     const mins = Math.round(Number(minutes));
     if (!Number.isFinite(mins) || mins <= 0) return;
 
+    const existing=editingId?all.find(x=>x.id===editingId):undefined;
     const entry: CardioLog = {
-      id: `c_${iso}_${type}_${Date.now()}`,
+      id: existing?.id??`c_${iso}_${type}_${Date.now()}`,
       isoDate: iso as any,
       type,
       minutes: mins,
       note: note.trim() || undefined,
-      createdAt: Date.now()
+      createdAt: existing?.createdAt??Date.now()
     };
     await saveCardio(entry);
     setAddOpen(false);
+    setEditingId('');
+    if(!existing)setLastAdded(entry);
     await refresh();
   }
 
-  function askDelete(id: string){
-    setDeleteId(id);
-    setConfirmOpen(true);
-  }
-
-  async function doDelete(){
-    await deleteCardio(deleteId);
-    setConfirmOpen(false);
-    await refresh();
-  }
+  function editEntry(entry:CardioLog){setEditingId(entry.id);setIso(entry.isoDate);setType(entry.type);setMinutes(String(entry.minutes));setNote(entry.note??'');setManageOpen(false);setAddOpen(true);}
+  async function undoLast(){if(!lastAdded)return;await deleteCardio(lastAdded.id);setLastAdded(null);await refresh();}
+  async function confirmDelete(){await deleteCardio(deleteId);setDeleteId('');await refresh();}
+  const recentEntries=useMemo(()=>[...all].sort((a,b)=>b.isoDate.localeCompare(a.isoDate)||b.createdAt-a.createdAt).slice(0,30),[all]);
 
   return (
     <div className="container">
       <Modal
         open={addOpen}
-        title="Log cardio"
-        subtitle="Steady-state minutes. Keep it simple."
+        title={editingId?'Edit cardio':'Log cardio'}
+        subtitle="Every minute counts toward your flexible weekly cardio goal."
         onClose={()=>setAddOpen(false)}
         footer={
           <div className="row" style={{justifyContent:'flex-end'}}>
-            <button className="smallBtn" onClick={()=>setAddOpen(false)}>Cancel</button>
-            <button className="smallBtn primary" onClick={()=>void submitAdd()}>Save</button>
+            <button className="smallBtn primary" onClick={()=>void submitAdd()}>{editingId?'Save changes':'Save'}</button>
           </div>
         }
       >
         <div className="row">
-          <button className={type==='walk' ? "smallBtn primary" : "smallBtn"} onClick={()=>setType('walk')}>🚶 Walk</button>
-          <button className={type==='incline_walk' ? "smallBtn primary" : "smallBtn"} onClick={()=>setType('incline_walk')}>⛰️ Incline</button>
-          <button className={type==='bike' ? "smallBtn primary" : "smallBtn"} onClick={()=>setType('bike')}>🚴 Bike</button>
-          <button className={type==='other' ? "smallBtn primary" : "smallBtn"} onClick={()=>setType('other')}>✨ Other</button>
+          <button className={type==='walk' ? "smallBtn primary" : "smallBtn"} onClick={()=>setType('walk')}>Walk</button>
+          <button className={type==='incline_walk' ? "smallBtn primary" : "smallBtn"} onClick={()=>setType('incline_walk')}>Incline</button>
+          <button className={type==='bike' ? "smallBtn primary" : "smallBtn"} onClick={()=>setType('bike')}>Cycle</button>
+          <button className={type==='other' ? "smallBtn primary" : "smallBtn"} onClick={()=>setType('other')}>Other</button>
         </div>
 
         <div style={{height:12}} />
@@ -116,7 +117,7 @@ export default function Cardio({ ctx }:{ ctx:any }){
           <label className="pill">Minutes&nbsp;
             <input className="input" style={{width:120}} inputMode="numeric" value={minutes} onChange={(e)=>setMinutes(e.target.value)} />
           </label>
-          <div className="muted">Most days: 20–45 min is plenty.</div>
+            <div className="muted">This will count toward your {cardioGoal}-minute weekly goal.</div>
         </div>
 
         <div style={{height:12}} />
@@ -129,25 +130,17 @@ export default function Cardio({ ctx }:{ ctx:any }){
         />
       </Modal>
 
-      <Modal
-        open={confirmOpen}
-        title="Delete cardio entry?"
-        onClose={()=>setConfirmOpen(false)}
-        footer={
-          <div className="row" style={{justifyContent:'flex-end'}}>
-            <button className="smallBtn" onClick={()=>setConfirmOpen(false)}>Cancel</button>
-            <button className="smallBtn primary" onClick={()=>void doDelete()}>Delete</button>
-          </div>
-        }
-      >
-        <div className="muted">This will remove the entry permanently from this device.</div>
+      <Modal open={manageOpen} title="Manage cardio history" subtitle="Edit or remove recent entries." onClose={()=>setManageOpen(false)}>
+        {recentEntries.length===0?<div className="muted">No cardio entries yet.</div>:<div className="manageCardioList">{recentEntries.map(entry=><div className="manageCardioRow" key={entry.id}><div><strong>{label(entry.type)} · {entry.minutes} min</strong><div className="muted">{entry.isoDate}{entry.note?` · ${entry.note}`:''}</div></div><div className="row"><button className="smallBtn" onClick={()=>editEntry(entry)}>Edit</button><button className="smallBtn" onClick={()=>{setManageOpen(false);setDeleteId(entry.id);}}>Delete</button></div></div>)}</div>}
       </Modal>
+
+      <Modal open={!!deleteId} title="Delete cardio entry?" onClose={()=>setDeleteId('')} showClose={false} footer={<div className="row" style={{justifyContent:'flex-end'}}><button className="smallBtn" onClick={()=>setDeleteId('')}>Cancel</button><button className="smallBtn primary" onClick={()=>void confirmDelete()}>Delete</button></div>}><div className="muted">This permanently removes the entry from this device.</div></Modal>
 
       <div className="card hero">
         <div className="row" style={{justifyContent:'space-between'}}>
           <div>
-            <div className="h1">🏃 Cardio</div>
-            <div className="muted">Log steady-state sessions (minutes).</div>
+            <div className="h1">Cardio</div>
+            <div className="muted">Mix walking, incline walking and cycling however you like.</div>
           </div>
           <button className="smallBtn" onClick={()=>ctx.setTab('today')}>Back</button>
         </div>
@@ -160,21 +153,18 @@ export default function Cardio({ ctx }:{ ctx:any }){
             <input className="input" style={{width:160}} type="date" value={iso} onChange={(e)=>setIso(e.target.value)} />
           </label>
           <div className="pill teal">Total today: {dayMinutes} min</div>
-          <div className="pill orchid">This week: {weekMinutes}/{goal} min</div>
+          <div className="pill orchid">{weekMinutes}/{cardioGoal} min this week</div>
         </div>
 
         <div style={{height:10}} />
-        <div className="progressBar" aria-label="weekly cardio progress">
-          <div style={{width: Math.min(100,pct) + '%'}} />
-        </div>
-        <div className="muted" style={{marginTop:6}}>{pct}% of weekly goal</div>
+        <div className="progressBar"><div style={{width:`${cardioGoal?Math.min(100,weekMinutes/cardioGoal*100):100}%`}}/></div>
 
         <div style={{height:10}} />
 
         <div className="row">
           <button className="smallBtn primary" onClick={()=>openAdd('walk')}>+ Walk</button>
           <button className="smallBtn primary" onClick={()=>openAdd('incline_walk')}>+ Incline walk</button>
-          <button className="smallBtn primary" onClick={()=>openAdd('bike')}>+ Bike</button>
+          <button className="smallBtn primary" onClick={()=>openAdd('bike')}>+ Cycle</button>
           <button className="smallBtn primary" onClick={()=>openAdd('other')}>+ Other</button>
         </div>
       </div>
@@ -182,25 +172,15 @@ export default function Cardio({ ctx }:{ ctx:any }){
       <div style={{height:12}} />
 
       <div className="card">
-        <div className="h2" style={{marginTop:0}}>Today’s entries</div>
-        {day.length===0 ? (
-          <div className="muted">No cardio logged for this date.</div>
-        ) : (
-          <div className="list">
-            {day.map(x=>(
-              <div key={x.id} className="exercise">
-                <div className="exerciseHeader">
-                  <div>
-                    <div className="exerciseName">{label(x.type)}</div>
-                    <div className="badge">{x.minutes} min{x.note ? ` · ${x.note}` : ''}</div>
-                  </div>
-                  <button className="smallBtn" onClick={()=>askDelete(x.id)}>Delete</button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+        <div className="row" style={{justifyContent:'space-between'}}><div><div className="h2" style={{margin:0}}>Last 7 days by activity</div><div className="muted">{sevenDayTotal} total cardio minutes</div></div></div>
+        <div className="cardioBreakdown" aria-label={`Cardio breakdown for the 7 days ending ${iso}`}>
+          {sevenDayBreakdown.map(x=><div className="cardioBarRow" key={x.type}><div className="cardioBarLabel"><span>{x.name}</span><strong>{x.minutes} min</strong></div><div className="cardioBarTrack" role="progressbar" aria-label={`${x.name}: ${x.minutes} minutes`} aria-valuenow={x.minutes} aria-valuemin={0} aria-valuemax={sevenDayMax}><div className={`cardioBarFill ${x.type}`} style={{width:`${x.minutes/sevenDayMax*100}%`}}/></div></div>)}
+        </div>
+        {sevenDayTotal===0&&<div className="muted cardioEmpty">Log cardio to see your activity mix here.</div>}
+        <button className="smallBtn manageCardioButton" onClick={()=>setManageOpen(true)}>Manage cardio history</button>
       </div>
+
+      {lastAdded&&<div className="undoToast" role="status"><span>{lastAdded.minutes}-minute {label(lastAdded.type).toLowerCase()} added</span><button onClick={()=>void undoLast()}>Undo</button></div>}
 
       <div style={{height:72}} />
     </div>

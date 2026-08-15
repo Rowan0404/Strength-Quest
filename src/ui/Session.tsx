@@ -1,8 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { workoutTemplate } from '../lib/plan';
 import type { SessionLog } from '../lib/db';
-import Modal from './components/Modal';
-import { Scale } from './components/Scale';
 
 export default function Session({ session, weekNumber, history, unit='lb', onCancel, onSave, onFinish }:{
   session: SessionLog;
@@ -13,12 +11,12 @@ export default function Session({ session, weekNumber, history, unit='lb', onCan
   onSave: (s:SessionLog)=>Promise<void>;
   onFinish: (s:SessionLog)=>Promise<void>;
 }){
-  const tpl:any = useMemo(()=> workoutTemplate(weekNumber, session.workoutKey), [weekNumber, session.workoutKey]);
+  const tpl:any = useMemo(()=> workoutTemplate(weekNumber, session.workoutKey, session.workoutKey==='CORE'?session.coreLevel:session.strengthLevel, session.gymMode,session.coreVariant), [weekNumber, session.workoutKey, session.strengthLevel, session.coreLevel, session.coreVariant, session.gymMode]);
   const [local, setLocal] = useState<SessionLog>(session);
 
   function getPreviousWeights(exName: string){
     const prev = [...(history ?? [])]
-      .filter((s:any)=> s.id !== local.id && !!s.finishedAt && s.setLogs?.[exName]?.some((x:any)=> typeof x.weight === 'number'))
+      .filter((s:any)=> s.id !== local.id && !!s.finishedAt && !!s.exerciseAlternates?.[exName]===!!local.exerciseAlternates?.[exName] && s.setLogs?.[exName]?.some((x:any)=> typeof x.weight === 'number'))
       .sort((a:any,b:any)=> String(a.isoDate).localeCompare(String(b.isoDate)))
       .at(-1);
     if (!prev) return null;
@@ -26,6 +24,13 @@ export default function Session({ session, weekNumber, history, unit='lb', onCan
     if (!weights.length) return null;
     const top = Math.max(...weights);
     return { top, weights };
+  }
+  function getPreviousSetSummary(exName:string){
+    const prev=[...(history??[])].filter((s:any)=>s.id!==local.id&&s.finishedAt&&s.workoutKey===local.workoutKey&&(s.strengthLevel??1)===(local.strengthLevel??1)&&(s.gymMode??'home')===(local.gymMode??'home')&&!!s.exerciseAlternates?.[exName]===!!local.exerciseAlternates?.[exName]&&s.setLogs?.[exName]).sort((a:any,b:any)=>(b.finishedAt??0)-(a.finishedAt??0))[0];
+    if(!prev)return null;
+    const sets=(prev.setLogs[exName]??[]).filter((x:any)=>x.completed||x.weight!=null||x.reps!=null||x.seconds!=null);
+    if(!sets.length)return null;
+    return sets.map((x:any)=>{const parts=[];if(x.weight!=null)parts.push(`${x.weight} ${unit}`);if(x.reps!=null)parts.push(`${x.reps} reps`);if(x.seconds!=null)parts.push(`${x.seconds} sec`);return parts.join(' × ');}).join(' · ');
   }
 
   function getLoadSuggestion(exName: string){
@@ -180,105 +185,42 @@ function setWeight(exName: string, setIdx: number, val: string){
 
   const canFinish = done >= Math.max(1, Math.floor(total*0.5));
 
-  // Rating modal state (visual scales)
-  const [ratingOpen, setRatingOpen] = useState(false);
-  const [rpe, setRpe] = useState<number>(7);
-  const [energy, setEnergy] = useState<number>(3);
-  const [pain, setPain] = useState<'none'|'mild'|'moderate'>('none');
-  const [note, setNote] = useState<string>('');
-
   async function finish(){
     const finished = { ...local, finishedAt: Date.now() };
     setLocal(finished);
     await onSave(finished);
-    setRatingOpen(true);
+    await onFinish(finished);
   }
 
-  async function submitRating(){
-    const rated = {
-      ...local,
-      finishedAt: local.finishedAt ?? Date.now(),
-      rating: { rpe: clamp(rpe,1,10), energy: clamp(energy,1,5), pain, note: note.trim() || undefined }
-    };
-    setRatingOpen(false);
-    await onFinish(rated);
+  function activeExercise(ex:any){
+    return local.exerciseAlternates?.[ex.name]
+      ? { ...ex, name: ex.alternate, track: ex.alternateTrack ?? ex.track }
+      : ex;
   }
-
+  function toggleAlternate(exName:string){
+    const ex=applyModes(tpl.exercises).find((item:any)=>item.name===exName);
+    const useAlternate=!local.exerciseAlternates?.[exName];
+    const next={...local,exerciseAlternates:{...(local.exerciseAlternates??{}),[exName]:useAlternate},setLogs:{...local.setLogs}};
+    if(ex){
+      const selected=useAlternate?{...ex,name:ex.alternate,track:ex.alternateTrack??ex.track}:ex;
+      next.setLogs[exName]=makeSetLogsForExercise(selected,ex.__overrideSets);
+    }
+    setLocal(next);void onSave(next);
+  }
   const coreAddon = (local.workoutKey === 'CORE' && weekNumber >= 5 && weekNumber <= 8) ? tpl.phase_addons?.["5-8"] : null;
 
   return (
     <div className="card">
-      <Modal
-        open={ratingOpen}
-        title="Rate this session"
-        subtitle="Quick check-in. Helps you spot patterns without overthinking."
-        onClose={()=>setRatingOpen(false)}
-        footer={
-          <div className="row" style={{justifyContent:'flex-end'}}>
-            <button className="smallBtn" onClick={()=>setRatingOpen(false)}>Skip</button>
-            <button className="smallBtn primary" onClick={submitRating}>Save rating</button>
-          </div>
-        }
-      >
-        <Scale
-          label="RPE (effort)"
-          min={1}
-          max={10}
-          value={rpe}
-          onChange={setRpe}
-          left="easy"
-          right="max"
-        />
-
-        <Scale
-          label="Energy"
-          min={1}
-          max={5}
-          value={energy}
-          onChange={setEnergy}
-          left="low"
-          right="high"
-        />
-
-        <div style={{marginTop:12}}>
-          <div className="row" style={{justifyContent:'space-between'}}>
-            <div style={{fontWeight:900}}>Pain</div>
-            <div className="pill orchid">{pain}</div>
-          </div>
-          <div className="row" style={{marginTop:10}}>
-            <div className={"pill pillBtn " + (pain==='none' ? 'teal' : '')} onClick={()=>setPain('none')}>none</div>
-            <div className={"pill pillBtn " + (pain==='mild' ? 'orchid' : '')} onClick={()=>setPain('mild')}>mild</div>
-            <div className={"pill pillBtn " + (pain==='moderate' ? 'orchid' : '')} onClick={()=>setPain('moderate')}>moderate</div>
-          </div>
-        </div>
-
-        <div style={{marginTop:12}}>
-          <div style={{fontWeight:900}}>Optional note</div>
-          <textarea
-            className="textarea"
-            placeholder="e.g., hip felt tight on split squats; energy low; slept 5h"
-            value={note}
-            onChange={(e)=>setNote(e.target.value)}
-          />
-        </div>
-      </Modal>
-
       <div className="row" style={{justifyContent:'space-between'}}>
         <div>
           <div className="h1">{tpl.title ?? `Workout ${local.workoutKey}`}</div>
-          <div className="muted">Scroll list · tap-to-check sets · minimal decisions</div>
+          <div className="muted">{tpl.description ?? 'Tap to check sets and track your progress.'}</div>
         </div>
-        <button className="smallBtn" onClick={onCancel}>Close</button>
+        <button className="modalClose workoutClose" onClick={onCancel} aria-label="Close workout" title="Close workout">×</button>
       </div>
 
       <div style={{height:10}} />
-
-      <div className="row">
-        <div className="pill teal pillBtn" onClick={()=>toggleMode('quick15')}>⚡ 15‑Min {local.quick15 ? 'ON' : 'OFF'}</div>
-        <div className={"pill pillBtn " + (local.tiredMode ? "orchid" : "")} onClick={()=>toggleMode('tiredMode')}>😴 Tired {local.tiredMode ? 'ON' : 'OFF'}</div>
-        <div className={"pill pillBtn " + (local.painMode ? "orchid" : "")} onClick={()=>toggleMode('painMode')}>🦵 Hurt {local.painMode ? 'ON' : 'OFF'}</div>
-        <div className={"pill pillBtn " + (local.skipLogging ? "teal" : "")} onClick={()=>toggleMode('skipLogging')}>⏭ Skip logging {local.skipLogging ? 'ON' : 'OFF'}</div>
-      </div>
+      <div className="row"><div className="pill teal">{local.workoutKey==='CORE'?'10-minute Core':local.quick15?'30-minute Express':'60-minute Full'}</div>{local.skipLogging&&<div className="pill orchid">Set logging off</div>}</div>
 
       {coreAddon && (
         <div className="card" style={{marginTop:12}}>          <div className="h2" style={{marginTop:0}}>Phase 2 core add‑on</div>
@@ -307,38 +249,29 @@ function setWeight(exName: string, setIdx: number, val: string){
         </>
       )}
 
-      {(local.quick15 || local.tiredMode || local.painMode) && (
-        <div className="card" style={{marginTop:12}}>
-          <div className="h2" style={{marginTop:0}}>Mode effects</div>
-          <div className="muted">
-            {local.quick15 && <div>⚡ 15‑Min: trims to the top 3 exercises and caps sets.</div>}
-            {local.tiredMode && <div>😴 Tired: reduces volume (1 less set per move).</div>}
-            {local.painMode && <div>🦵 Hurt: swaps to safer regressions + reduces load focus.</div>}
-          </div>
-        </div>
-      )}
+      {local.quick15&&<div className="expressNote">Express uses the first three complementary movements with two working sets each.</div>}
 
       <div className="h2">Exercises</div>
       <div className="list">
-        {applyModes(tpl.exercises).map((ex:any)=>(
+        {applyModes(tpl.exercises).map((ex:any)=>{
+          const selectedEx=activeExercise(ex);
+          return (
           <div key={ex.name} className="exercise">
             <div className="exerciseHeader">
               <div>
-                <div className="exerciseName">{ex.name}</div>
-                <div className="badge">{ex.prescription}</div>
-                {String(ex.track || 'weight')==='weight' && getPreviousWeights(ex.name) && (
-                  <div className="muted" style={{marginTop:6}}>
-                    Last time: <strong style={{color:'#fff'}}>{getPreviousWeights(ex.name)?.top} {unit}</strong>
-                    {getLoadSuggestion(ex.name) ? ` · ${getLoadSuggestion(ex.name)}` : ''}
-                  </div>
-                )}
+                <div className="exerciseName">{selectedEx.name}</div>
+                <div className="badge">{local.quick15 ? String(ex.prescription).replace(/^\d+\s*[×x]/,'2×') : ex.prescription}</div>
+                {getPreviousSetSummary(ex.name) && <div className="previousSets"><strong>Last time:</strong> {getPreviousSetSummary(ex.name)}</div>}
+                {String(selectedEx.track || 'weight')==='weight' && getPreviousWeights(ex.name) && <div className="muted" style={{marginTop:4}}>{getLoadSuggestion(ex.name)}</div>}
               </div>
               <button className="smallBtn primary" onClick={()=>markExerciseDone(ex.name)}>Mark done</button>
             </div>
 
+            {ex.alternate&&<button className="alternateChoice" onClick={()=>toggleAlternate(ex.name)}>{local.exerciseAlternates?.[ex.name]?`Use original: ${ex.name}`:`Alternate: ${ex.alternate}`}</button>}
+
             {ex.cues?.length>0 && (
               <div className="muted" style={{marginTop:10}}>
-                <strong style={{color:'#fff'}}>Cues:</strong> {ex.cues.join(' · ')}
+                <strong>Cues:</strong> {ex.cues.join(' · ')}
               </div>
             )}
 
@@ -348,8 +281,8 @@ function setWeight(exName: string, setIdx: number, val: string){
                   <div>Set {setLog.setIndex+1}</div>
                   <div className="row">
                     {!local.skipLogging && (()=> {
-                      const track = String(ex.track || 'weight');
-                      const perSide = /\/side/i.test(String(ex.prescription || ''));
+                      const track = String(selectedEx.track || 'weight');
+                      const perSide = /\/side/i.test(String(selectedEx.prescription || ''));
                       if (track==='none') return null;
 
                       if (track==='reps') {
@@ -383,13 +316,10 @@ function setWeight(exName: string, setIdx: number, val: string){
                       }
 
                       return (
-                        <input
-                          className="input"
-                          inputMode="decimal"
-                          placeholder="wt"
-                          value={setLog.weight ?? ''}
-                          onChange={(e)=>setWeight(ex.name, setLog.setIndex, e.target.value)}
-                        />
+                        <div className="setInputs">
+                          <label><span>Weight</span><input className="input" inputMode="decimal" placeholder={unit} value={setLog.weight ?? ''} onChange={(e)=>setWeight(ex.name, setLog.setIndex, e.target.value)} /></label>
+                          <label><span>Reps</span><input className="input" inputMode="numeric" placeholder="reps" value={setLog.reps ?? ''} onChange={(e)=>setReps(ex.name, setLog.setIndex, e.target.value)} /></label>
+                        </div>
                       );
                     })()}
                     <div className={setLog.completed ? 'check on' : 'check'} onClick={()=>toggleSet(ex.name, setLog.setIndex)} role="button" aria-label="toggle set" />
@@ -398,7 +328,7 @@ function setWeight(exName: string, setIdx: number, val: string){
               ))}
             </div>
           </div>
-        ))}
+        )})}
       </div>
 
       {tpl.cooldown?.length>0 && (
@@ -434,7 +364,3 @@ function setWeight(exName: string, setIdx: number, val: string){
   );
 }
 
-function clamp(n:number, a:number, b:number){
-  if (!Number.isFinite(n)) return a;
-  return Math.max(a, Math.min(b, n));
-}

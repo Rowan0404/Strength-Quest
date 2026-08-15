@@ -1,7 +1,7 @@
 import { openDB, DBSchema } from 'idb';
 
 export type ISODate = string;
-export type WorkoutKey = 'A'|'B'|'CORE'|'GLUTE'|'PILATES';
+export type WorkoutKey = 'A'|'B'|'CORE'|'STRETCH'|'GLUTE'|'PILATES';
 
 export type SessionRating = {
   rpe: number;
@@ -27,6 +27,13 @@ export type SessionLog = {
 
   setLogs: Record<string, SetLog[]>;
   rating?: SessionRating;
+  strengthLevel?: number;
+  gymMode?: 'home'|'gym';
+  workoutLength?: 'full'|'express';
+  exerciseAlternates?: Record<string,boolean>;
+  stretchRoutine?: number;
+  coreLevel?: number;
+  coreVariant?: 'A'|'B';
 };
 
 export type MacroTargets = {
@@ -57,6 +64,20 @@ export type Settings = {
 
   // Cardio goal (steady-state) per week in minutes
   cardioGoalMinPerWeek: number;
+  sustainableGoalsVersion?: number;
+  weeklyStrengthGoal?: number;
+  weeklyCoreGoal?: number;
+  weeklyWalkGoal?: number;
+  weeklyCycleGoal?: number;
+  weeklyStretchGoal?: number;
+  categoryPauseUntil?: Partial<Record<'strength'|'core'|'cardio'|'stretch',ISODate>>;
+  categoryPaused?: Partial<Record<'strength'|'core'|'cardio'|'stretch',boolean>>;
+  categoryPauseHistory?: {category:'strength'|'core'|'cardio'|'stretch';startISO:ISODate;endISO?:ISODate}[];
+  trackIronB12?: boolean;
+  trackOcp?: boolean;
+  trackCreatine?: boolean;
+  hipThrustGoalWeight?: number;
+  progressStartDateISO?: ISODate;
 };
 
 export type StreakState = {
@@ -135,6 +156,16 @@ export type WaterLog = {
   updatedAt: number;
 };
 
+export type SupplementLog = {
+  isoDate: ISODate;
+  supplement: 'iron'|'b12';
+  taken: boolean;
+  ocpTaken?: boolean;
+  creatineTaken?: boolean;
+  updatedAt: number;
+};
+export type ProteinEntry = { id:string; isoDate:ISODate; grams:number; createdAt:number };
+
 interface DB extends DBSchema {
   sessions: { key: string; value: SessionLog; indexes: { 'by-date': ISODate } };
   settings: { key: string; value: Settings };
@@ -147,10 +178,12 @@ interface DB extends DBSchema {
 
   cardio: { key: string; value: CardioLog; indexes: { 'by-date': ISODate } };
   water: { key: ISODate; value: WaterLog };
+  supplements: { key: ISODate; value: SupplementLog };
+  protein: { key:string; value:ProteinEntry; indexes:{'by-date':ISODate} };
 }
 
-export const dbPromise = openDB<DB>('strength-quest-v16', 6, {
-  upgrade(db) {
+export const dbPromise = openDB<DB>('strength-quest-v16', 9, {
+  upgrade(db, oldVersion, _newVersion, transaction) {
     if (!db.objectStoreNames.contains('sessions')) {
       const s = db.createObjectStore('sessions', { keyPath: 'id' });
       s.createIndex('by-date', 'isoDate');
@@ -174,6 +207,17 @@ export const dbPromise = openDB<DB>('strength-quest-v16', 6, {
     if (!db.objectStoreNames.contains('water')) {
       db.createObjectStore('water', { keyPath: 'isoDate' });
     }
+    if (!db.objectStoreNames.contains('supplements')) {
+      db.createObjectStore('supplements', { keyPath: 'isoDate' });
+    }
+    if (!db.objectStoreNames.contains('protein')) {
+      const p=db.createObjectStore('protein',{keyPath:'id'}); p.createIndex('by-date','isoDate');
+    }
+    if (oldVersion > 0 && oldVersion < 9) {
+      ['sessions','streak','badges','meals','recentFoods','cardio','water','supplements','protein'].forEach(name=>{
+        if(db.objectStoreNames.contains(name)) transaction.objectStore(name as any).clear();
+      });
+    }
   }
 });
 
@@ -187,13 +231,14 @@ function isoWeekKey(d: Date): string {
 }
 export function isoWeekKeyNow(){ return isoWeekKey(new Date()); }
 
-const DEFAULT_REST: MacroTargets = { calorieTarget: 1450, proteinTarget: 130, carbsTarget: 120, fatTarget: 50 };
-const DEFAULT_STRENGTH: MacroTargets = { calorieTarget: 1550, proteinTarget: 130, carbsTarget: 150, fatTarget: 50 };
+const DEFAULT_REST: MacroTargets = { calorieTarget: 0, proteinTarget: 110, carbsTarget: 0, fatTarget: 0 };
+const DEFAULT_STRENGTH: MacroTargets = { calorieTarget: 0, proteinTarget: 110, carbsTarget: 0, fatTarget: 0 };
 
 export async function getSettings(): Promise<Settings> {
   const db = await dbPromise;
   const s:any = await db.get('settings', 'settings');
   const iso = new Date().toISOString().slice(0,10);
+  const startMonday=(()=>{const d=new Date(iso+'T12:00:00'),daysUntil=(8-d.getDay())%7;d.setDate(d.getDate()+daysUntil);return d.toISOString().slice(0,10) as ISODate;})();
   const defaults: Settings = {
     startDateISO: iso,
     strengthDaysOfWeek: ['SU','TH'],
@@ -204,11 +249,14 @@ export async function getSettings(): Promise<Settings> {
     displayWeeksTotal: 9,
     waterGoalMl: 2000,
     timezone: 'America/Halifax',
-    nutritionMode: 'auto_strength_days',
+    nutritionMode: 'single',
     restDayTargets: DEFAULT_REST,
     strengthDayTargets: DEFAULT_STRENGTH,
     usdaApiKey: '',
-    cardioGoalMinPerWeek: 240
+    cardioGoalMinPerWeek: 150,
+    sustainableGoalsVersion: 2,
+    weeklyStrengthGoal: 2, weeklyCoreGoal: 2, weeklyWalkGoal: 2, weeklyCycleGoal: 2, weeklyStretchGoal: 4,
+    categoryPauseUntil:{},categoryPaused:{},categoryPauseHistory:[],trackIronB12:true,trackOcp:true,trackCreatine:true,hipThrustGoalWeight:135,progressStartDateISO:startMonday
   };
 
   if (!s) {
@@ -250,6 +298,30 @@ export async function getSettings(): Promise<Settings> {
     waterGoalMl: Number(migrated.waterGoalMl ?? defaults.waterGoalMl ?? 2000),
     timezone: String(migrated.timezone ?? defaults.timezone ?? 'America/Halifax')
   };
+  merged.weeklyStrengthGoal = Number(migrated.weeklyStrengthGoal ?? 2);
+  merged.weeklyCoreGoal = Number(migrated.weeklyCoreGoal ?? 2);
+  merged.weeklyWalkGoal = Number(migrated.weeklyWalkGoal ?? 2);
+  merged.weeklyCycleGoal = Number(migrated.weeklyCycleGoal ?? 2);
+  merged.weeklyStretchGoal = Number(migrated.weeklyStretchGoal ?? 4);
+  merged.categoryPauseUntil = migrated.categoryPauseUntil ?? {};
+  merged.categoryPaused = migrated.categoryPaused ?? {};
+  merged.categoryPauseHistory = migrated.categoryPauseHistory ?? [];
+  merged.trackIronB12 = migrated.trackIronB12 ?? true;
+  merged.trackOcp = migrated.trackOcp ?? true;
+  merged.trackCreatine = migrated.trackCreatine ?? true;
+  merged.hipThrustGoalWeight = Number(migrated.hipThrustGoalWeight ?? 135);
+  merged.progressStartDateISO = migrated.progressStartDateISO ?? startMonday;
+  if (!migrated.sustainableGoalsVersion) {
+    merged.nutritionMode = 'single';
+    merged.restDayTargets = { ...merged.restDayTargets, calorieTarget:0, proteinTarget:110, carbsTarget:0, fatTarget:0 };
+    merged.strengthDayTargets = { ...merged.strengthDayTargets, calorieTarget:0, proteinTarget:110, carbsTarget:0, fatTarget:0 };
+    merged.cardioGoalMinPerWeek = 120;
+    merged.sustainableGoalsVersion = 1;
+  }
+  if ((migrated.sustainableGoalsVersion ?? 0) < 2) {
+    merged.cardioGoalMinPerWeek = 150;
+    merged.sustainableGoalsVersion = 2;
+  }
 
   if (JSON.stringify(merged) !== JSON.stringify(s)) {
     await db.put('settings', merged, 'settings');
@@ -286,8 +358,9 @@ export async function listSessions(): Promise<SessionLog[]>{
 
 export async function earnBadge(id: string){
   const db = await dbPromise;
-  if (await db.get('badges', id)) return;
+  if (await db.get('badges', id)) return false;
   await db.put('badges', { id, earnedAt: Date.now() }, id);
+  return true;
 }
 export async function listBadges(){
   const db = await dbPromise;
@@ -363,3 +436,16 @@ export async function listWaterLogs(){
   const db = await dbPromise;
   return await db.getAll('water');
 }
+
+export async function saveSupplementLog(log: SupplementLog){
+  const db = await dbPromise;
+  const existing=await db.get('supplements',log.isoDate);
+  await db.put('supplements', {...existing,...log});
+}
+export async function listSupplementLogs(): Promise<SupplementLog[]>{
+  const db = await dbPromise;
+  return await db.getAll('supplements');
+}
+export async function saveProteinEntry(entry:ProteinEntry){const db=await dbPromise;await db.put('protein',entry);}
+export async function deleteProteinEntry(id:string){const db=await dbPromise;await db.delete('protein',id);}
+export async function listProteinEntries():Promise<ProteinEntry[]>{const db=await dbPromise;return await db.getAll('protein');}

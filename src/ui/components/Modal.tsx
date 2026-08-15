@@ -1,13 +1,14 @@
 import React, { useEffect } from 'react';
 
 export default function Modal({
-  open, title, subtitle, children, onClose, footer
+  open, title, subtitle, children, onClose, footer, showClose=true
 }:{
   open: boolean;
   title: string;
   subtitle?: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
+  showClose?: boolean;
   onClose: ()=>void;
 }){
   useEffect(()=>{
@@ -29,7 +30,7 @@ export default function Modal({
             <div className="modalTitle">{title}</div>
             {subtitle && <div className="modalSub">{subtitle}</div>}
           </div>
-          <button className="smallBtn" onClick={onClose}>Close</button>
+          {showClose && <button className="modalClose" onClick={onClose} aria-label="Close">×</button>}
         </div>
         <div className="modalBody">{children}</div>
         {footer && <div className="modalFooter">{footer}</div>}

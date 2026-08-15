@@ -1,5 +1,7 @@
 import program from '../data/program.json';
 import type { ISODate, WorkoutKey } from './db';
+import { getStrengthWorkout, type GymMode } from '../data/strengthLibrary';
+import { getCoreWorkout } from '../data/coreLibrary';
 
 const DOW_MAP: Record<string, number> = { SU:0, MO:1, TU:2, WE:3, TH:4, FR:5, SA:6 };
 
@@ -68,25 +70,16 @@ function plannedIndexSinceStart(startISO: ISODate, iso: ISODate, target: number[
   return count;
 }
 
-export function workoutTemplate(weekNumber: number, key: WorkoutKey){
+export function workoutTemplate(weekNumber: number, key: WorkoutKey, strengthLevel=1, gymMode:GymMode='home', coreVariant:'A'|'B'='A'){
   const p:any = program as any;
 
   if (key==='CORE') {
-    // New phased core progression (no breathing). Falls back to legacy template if present.
-    const phases = p.corePhases;
-    if (phases) {
-      if (weekNumber <= 4) return { exercises: phases["1-4"].exercises };
-      if (weekNumber <= 8) return { exercises: phases["5-8"].exercises };
-      // Weeks 9–12: alternate A/B. Deterministic simple rule (date parity).
-      const alt = (new Date().getDate() % 2 === 0) ? 'B' : 'A';
-      return { exercises: phases["9-12"][alt] };
-    }
-    return p.templates?.CORE;
+    return getCoreWorkout(strengthLevel,coreVariant);
   }
 
   if (key==='GLUTE') return p.templates.GLUTE_ACCESSORY;
   if (key==='PILATES') return p.templates.PILATES_UPPER;
-  return phaseForWeek(weekNumber).workouts[key];
+  return getStrengthWorkout(strengthLevel, key as 'A'|'B', gymMode);
 }
 
 
