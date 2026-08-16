@@ -364,10 +364,10 @@ button{font-family:inherit}
 .setInputs{display:flex;gap:7px}.setInputs label{display:flex;align-items:center;gap:4px}.setInputs label span{font-size:10px;color:var(--muted);text-transform:uppercase}.setInputs .input{width:68px}
 @media(max-width:480px){.setRow{align-items:flex-start}.setInputs{flex-direction:column}.setInputs label{justify-content:flex-end}}
 .proteinEntry{display:flex;gap:10px;margin-top:16px}.proteinEntry .input{flex:1;min-width:0}
-.proteinDatePill{display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:4px 6px 4px 11px;overflow:hidden}
-.proteinDatePill>span{flex:0 0 auto}
-.proteinDateInput{box-sizing:border-box;width:132px;min-width:132px;height:30px;margin:0;border:0;border-left:1px solid var(--border);border-radius:0;background:transparent;color:var(--text);padding:0 7px;font:inherit;font-weight:700;line-height:30px;color-scheme:light}
-.proteinDateInput:focus{outline:2px solid rgba(103,68,127,.25);outline-offset:-2px;border-radius:7px}
+.datePill{display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:4px 6px 4px 11px;overflow:hidden}
+.datePill>span{flex:0 0 auto}
+.dateInput{box-sizing:border-box;width:132px;min-width:132px;height:30px;margin:0;border:0;border-left:1px solid var(--border);border-radius:0;background:transparent;color:var(--text);padding:0 7px;font:inherit;font-weight:700;line-height:30px;color-scheme:light}
+.dateInput:focus{outline:2px solid rgba(103,68,127,.25);outline-offset:-2px;border-radius:7px}
 .levelPicker{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}.dailyGrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.doneButton{background:rgba(25,230,212,.16);color:var(--teal)}
 @media(max-width:620px){.dailyGrid{grid-template-columns:1fr}.levelPicker{grid-template-columns:repeat(3,1fr)}}
 .rangePicker{display:flex;gap:6px}.historyTable{overflow:auto;margin-top:14px}.historyHeader,.historyRow{display:grid;grid-template-columns:150px repeat(6,minmax(80px,1fr));gap:8px;align-items:center;min-width:740px;padding:9px 4px}.historyHeader{color:var(--muted);font-size:11px;text-transform:uppercase}.historyRow{border-top:1px solid var(--border);font-size:13px}.missed{color:#934f70}.completeAdherence{color:#67447f}.badgeGrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.milestone{display:grid;grid-template-columns:42px 1fr auto;gap:10px;align-items:center;padding:12px;border:1px solid var(--border);border-radius:16px;opacity:.58}.milestone.earned{opacity:1;border-color:rgba(25,230,212,.45);background:rgba(25,230,212,.08)}.milestoneIcon{font-size:26px}.milestone span{font-size:11px;color:var(--muted)}

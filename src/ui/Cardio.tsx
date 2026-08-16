@@ -148,9 +148,9 @@ export default function Cardio({ ctx }:{ ctx:any }){
         <div style={{height:10}} />
 
         <div className="row">
-          <label className="pill">
-            Date&nbsp;
-            <input className="input" style={{width:160}} type="date" value={iso} onChange={(e)=>setIso(e.target.value)} />
+          <label className="pill datePill">
+            <span>Date</span>
+            <input className="dateInput" type="date" value={iso} onChange={(e)=>setIso(e.target.value)} />
           </label>
           <div className="pill teal">Total today: {dayMinutes} min</div>
           <div className="pill orchid">{weekMinutes}/{cardioGoal} min this week</div>
