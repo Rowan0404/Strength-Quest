@@ -183,7 +183,7 @@ interface DB extends DBSchema {
 }
 
 export const dbPromise = openDB<DB>('strength-quest-v16', 9, {
-  upgrade(db, oldVersion, _newVersion, transaction) {
+  upgrade(db) {
     if (!db.objectStoreNames.contains('sessions')) {
       const s = db.createObjectStore('sessions', { keyPath: 'id' });
       s.createIndex('by-date', 'isoDate');
@@ -213,13 +213,18 @@ export const dbPromise = openDB<DB>('strength-quest-v16', 9, {
     if (!db.objectStoreNames.contains('protein')) {
       const p=db.createObjectStore('protein',{keyPath:'id'}); p.createIndex('by-date','isoDate');
     }
-    if (oldVersion > 0 && oldVersion < 9) {
-      ['sessions','streak','badges','meals','recentFoods','cardio','water','supplements','protein'].forEach(name=>{
-        if(db.objectStoreNames.contains(name)) transaction.objectStore(name as any).clear();
-      });
-    }
   }
 });
+
+export async function requestPersistentStorage(): Promise<boolean> {
+  try {
+    if (!navigator.storage?.persist) return false;
+    if (await navigator.storage.persisted?.()) return true;
+    return await navigator.storage.persist();
+  } catch {
+    return false;
+  }
+}
 
 function isoWeekKey(d: Date): string {
   const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));

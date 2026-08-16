@@ -5,7 +5,7 @@ import { evaluateBadges } from '../lib/badges';
 import Meals from './Meals';
 import Settings from './Settings';
 import Cardio from './Cardio';
-import { getSettings, getStreak, listBadges, listSessions, listCardio, listWaterLogs, listSupplementLogs, listProteinEntries, setSettings as saveSettings, setStreak as saveStreak } from '../lib/db';
+import { getSettings, getStreak, listBadges, listSessions, listCardio, listWaterLogs, listSupplementLogs, listProteinEntries, requestPersistentStorage, setSettings as saveSettings, setStreak as saveStreak } from '../lib/db';
 
 export type Tab = 'today'|'meals'|'cardio'|'progress'|'settings';
 
@@ -41,7 +41,7 @@ export default function App(){
       setBadges(bb2);
     setReady(true);
   }
-  useEffect(()=>{ void refresh(); }, []);
+  useEffect(()=>{ void requestPersistentStorage(); void refresh(); }, []);
 
   const ctx = useMemo(()=>({
     ready, settings, streak, sessions, cardio, water, supplements, protein, badges,
