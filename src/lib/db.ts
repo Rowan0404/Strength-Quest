@@ -1,4 +1,5 @@
 import { openDB, DBSchema } from 'idb';
+import type { BenchmarkRecord } from './healthspan';
 
 export type ISODate = string;
 export type WorkoutKey = 'A'|'B'|'CORE'|'STRETCH'|'GLUTE'|'PILATES';
@@ -34,6 +35,11 @@ export type SessionLog = {
   stretchRoutine?: number;
   coreLevel?: number;
   coreVariant?: 'A'|'B';
+  healthspanVersion?: 1;
+  trainingVariation?: number;
+  weightUnit?: 'lb'|'kg';
+  exerciseFeedback?: Record<string,'ready'|'easy'|'hard'|'pain'>;
+  exerciseIdentity?: Record<string,string>;
 };
 
 export type MacroTargets = {
@@ -79,6 +85,8 @@ export type Settings = {
   trackCreatine?: boolean;
   hipThrustGoalWeight?: number;
   progressStartDateISO?: ISODate;
+  trainingVariation?: number;
+  lastVariationReviewId?: string;
 };
 
 export type StreakState = {
@@ -169,6 +177,7 @@ export type SupplementLog = {
 export type ProteinEntry = { id:string; isoDate:ISODate; grams:number; createdAt:number };
 
 interface DB extends DBSchema {
+  benchmarks: { key:string; value:BenchmarkRecord };
   sessions: { key: string; value: SessionLog; indexes: { 'by-date': ISODate } };
   settings: { key: string; value: Settings };
   streak: { key: string; value: StreakState };
@@ -184,8 +193,9 @@ interface DB extends DBSchema {
   protein: { key:string; value:ProteinEntry; indexes:{'by-date':ISODate} };
 }
 
-export const dbPromise = openDB<DB>('strength-quest-v16', 9, {
+export const dbPromise = openDB<DB>('strength-quest-v16', 10, {
   upgrade(db) {
+    if (!db.objectStoreNames.contains('benchmarks')) db.createObjectStore('benchmarks',{keyPath:'id'});
     if (!db.objectStoreNames.contains('sessions')) {
       const s = db.createObjectStore('sessions', { keyPath: 'id' });
       s.createIndex('by-date', 'isoDate');
@@ -464,3 +474,6 @@ export async function listSupplementLogs(): Promise<SupplementLog[]>{
 export async function saveProteinEntry(entry:ProteinEntry){const db=await dbPromise;await db.put('protein',entry);}
 export async function deleteProteinEntry(id:string){const db=await dbPromise;await db.delete('protein',id);}
 export async function listProteinEntries():Promise<ProteinEntry[]>{const db=await dbPromise;return await db.getAll('protein');}
+
+export async function listBenchmarks(){const db=await dbPromise;return db.getAll('benchmarks');}
+export async function saveBenchmark(record:BenchmarkRecord){const db=await dbPromise;await db.put('benchmarks',record);}

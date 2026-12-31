@@ -5,7 +5,7 @@ import { evaluateBadges } from '../lib/badges';
 import Meals from './Meals';
 import Settings from './Settings';
 import Cardio from './Cardio';
-import { getSettings, getStreak, listBadges, listSessions, listCardio, listWaterLogs, listSupplementLogs, listProteinEntries, requestPersistentStorage, setSettings as saveSettings, setStreak as saveStreak } from '../lib/db';
+import { getSettings, getStreak, listBadges, listSessions, listCardio, listWaterLogs, listSupplementLogs, listProteinEntries, listBenchmarks, requestPersistentStorage, setSettings as saveSettings, setStreak as saveStreak } from '../lib/db';
 
 export type Tab = 'today'|'meals'|'cardio'|'progress'|'settings';
 
@@ -31,10 +31,11 @@ export default function App(){
   const [water, setWater] = useState<any[]>([]);
   const [supplements, setSupplements] = useState<any[]>([]);
   const [protein, setProtein] = useState<any[]>([]);
+  const [benchmarks,setBenchmarks]=useState<any[]>([]);
 
   async function refresh(){
-    const [s, st, ss, cc, ww, su, pp, bb] = await Promise.all([getSettings(), getStreak(), listSessions(), listCardio(), listWaterLogs(), listSupplementLogs(), listProteinEntries(), listBadges()]);
-    setSettings(s); setStreak(st); setSessions(ss); setCardio(cc); setWater(ww); setSupplements(su); setProtein(pp); setBadges(bb);
+    const [s, st, ss, cc, ww, su, pp, bb, bm] = await Promise.all([getSettings(), getStreak(), listSessions(), listCardio(), listWaterLogs(), listSupplementLogs(), listProteinEntries(), listBadges(), listBenchmarks()]);
+    setSettings(s); setStreak(st); setSessions(ss); setCardio(cc); setWater(ww); setSupplements(su); setProtein(pp); setBadges(bb);setBenchmarks(bm);
       // evaluate badge unlocks
       await evaluateBadges({ sessions: ss as any, cardio: cc as any, streakCurrent: st.current, cardioGoalMinPerWeek: (s as any).cardioGoalMinPerWeek ?? 240 });
       const bb2 = await listBadges();
@@ -44,12 +45,12 @@ export default function App(){
   useEffect(()=>{ void requestPersistentStorage(); void refresh(); }, []);
 
   const ctx = useMemo(()=>({
-    ready, settings, streak, sessions, cardio, water, supplements, protein, badges,
+    ready, settings, streak, sessions, cardio, water, supplements, protein, badges, benchmarks,
     setTab,
     async updateSettings(next:any){ setSettings(next); await saveSettings(next); },
     async updateStreak(next:any){ setStreak(next); await saveStreak(next); },
     async reload(){ await refresh(); }
-  }), [ready, settings, streak, sessions, cardio, water, supplements, protein, badges]);
+  }), [ready, settings, streak, sessions, cardio, water, supplements, protein, badges, benchmarks]);
 
   if (!ready) return <div className="container"><div className="card">Loading…</div></div>;
 
@@ -71,3 +72,4 @@ export default function App(){
     </>
   );
 }
+

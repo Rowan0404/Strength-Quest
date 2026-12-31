@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { workoutTemplate } from '../lib/plan';
+import { progressionAdvice,type Feedback } from '../lib/progression';
 import type { SessionLog } from '../lib/db';
 
 export default function Session({ session, weekNumber, history, unit='lb', onCancel, onSave, onFinish }:{
@@ -11,36 +12,18 @@ export default function Session({ session, weekNumber, history, unit='lb', onCan
   onSave: (s:SessionLog)=>Promise<void>;
   onFinish: (s:SessionLog)=>Promise<void>;
 }){
-  const tpl:any = useMemo(()=> workoutTemplate(weekNumber, session.workoutKey, session.workoutKey==='CORE'?session.coreLevel:session.strengthLevel, session.gymMode,session.coreVariant,session.workoutLength==='express'), [weekNumber, session.workoutKey, session.strengthLevel, session.coreLevel, session.coreVariant, session.gymMode, session.workoutLength]);
+  const tpl:any = useMemo(()=> workoutTemplate(weekNumber, session.workoutKey, session.workoutKey==='CORE'?session.coreLevel:session.strengthLevel, session.gymMode,session.coreVariant,session.workoutLength==='express',!!session.healthspanVersion,session.trainingVariation??0), [weekNumber, session.workoutKey, session.strengthLevel, session.coreLevel, session.coreVariant, session.gymMode, session.workoutLength,session.healthspanVersion,session.trainingVariation]);
   const [local, setLocal] = useState<SessionLog>(session);
 
-  function getPreviousWeights(exName: string){
-    const prev = [...(history ?? [])]
-      .filter((s:any)=> s.id !== local.id && !!s.finishedAt && !!s.exerciseAlternates?.[exName]===!!local.exerciseAlternates?.[exName] && s.setLogs?.[exName]?.some((x:any)=> typeof x.weight === 'number'))
-      .sort((a:any,b:any)=> String(a.isoDate).localeCompare(String(b.isoDate)))
-      .at(-1);
-    if (!prev) return null;
-    const weights = (prev.setLogs?.[exName] ?? []).map((x:any)=>x.weight).filter((x:any)=> typeof x === 'number');
-    if (!weights.length) return null;
-    const top = Math.max(...weights);
-    return { top, weights };
-  }
-  function getPreviousSetSummary(exName:string){
-    const prev=[...(history??[])].filter((s:any)=>s.id!==local.id&&s.finishedAt&&s.workoutKey===local.workoutKey&&(s.strengthLevel??1)===(local.strengthLevel??1)&&(s.gymMode??'home')===(local.gymMode??'home')&&!!s.exerciseAlternates?.[exName]===!!local.exerciseAlternates?.[exName]&&s.setLogs?.[exName]).sort((a:any,b:any)=>(b.finishedAt??0)-(a.finishedAt??0))[0];
+  function getPreviousSetSummary(exName:string,identity:string){
+    if(!local.healthspanVersion)return null;
+    const prev=[...(history??[])].filter((s:SessionLog)=>s.id!==local.id&&s.finishedAt&&!s.skipLogging&&s.weightUnit===unit&&(s.gymMode??'home')===(local.gymMode??'home')&&Object.values(s.exerciseIdentity??{}).includes(identity)).sort((a,b)=>(b.finishedAt??0)-(a.finishedAt??0))[0];
     if(!prev)return null;
-    const sets=(prev.setLogs[exName]??[]).filter((x:any)=>x.completed||x.weight!=null||x.reps!=null||x.seconds!=null);
+    const key=Object.keys(prev.exerciseIdentity??{}).find(k=>prev.exerciseIdentity[k]===identity);
+    const sets=key?(prev.setLogs[key]??[]).filter((x:any)=>x.completed):[];
     if(!sets.length)return null;
     return sets.map((x:any)=>{const parts=[];if(x.weight!=null)parts.push(`${x.weight} ${unit}`);if(x.reps!=null)parts.push(`${x.reps} reps`);if(x.seconds!=null)parts.push(`${x.seconds} sec`);return parts.join(' × ');}).join(' · ');
   }
-
-  function getLoadSuggestion(exName: string){
-    const prev = getPreviousWeights(exName);
-    if (!prev) return null;
-    if (local.tiredMode || local.painMode) return 'Suggestion: match last time';
-    if (prev.top < 20) return `Suggestion: try +2.5 ${unit}`;
-    return `Suggestion: try +5 ${unit} if form stayed strong`;
-  }
-
 
   function parsePrescription(p: string){
     // returns {sets, kind, lo, hi}
@@ -66,7 +49,7 @@ export default function Session({ session, weekNumber, history, unit='lb', onCan
       if (ex.track==='weight'){
         base.weight = undefined;
         base.reps = lo || undefined;
-      } else if (ex.track==='time' || isTime){
+      } else if (ex.track==='time' || ex.track==='carry' || isTime){
         base.seconds = lo || undefined;
       } else {
         base.reps = lo || undefined;
@@ -174,7 +157,7 @@ function setSeconds(exName: string, setIdx: number, val: string){
 }
 
 function setWeight(exName: string, setIdx: number, val: string){
-    const num = val.trim()==='' ? undefined : Number(val);
+    const num = val.trim()==='' ? undefined : Math.max(0,Number(val));
     const next = { ...local, setLogs: { ...local.setLogs } };
     const arr = next.setLogs[exName].map(s=> ({...s}));
     arr[setIdx].weight = Number.isFinite(num as any) ? num : undefined;
@@ -200,12 +183,17 @@ function setWeight(exName: string, setIdx: number, val: string){
   function toggleAlternate(exName:string){
     const ex=applyModes(tpl.exercises).find((item:any)=>item.name===exName);
     const useAlternate=!local.exerciseAlternates?.[exName];
-    const next={...local,exerciseAlternates:{...(local.exerciseAlternates??{}),[exName]:useAlternate},setLogs:{...local.setLogs}};
+    const next={...local,exerciseFeedback:{...local.exerciseFeedback},exerciseIdentity:{...local.exerciseIdentity},exerciseAlternates:{...(local.exerciseAlternates??{}),[exName]:useAlternate},setLogs:{...local.setLogs}};
     if(ex){
       const selected=useAlternate?{...ex,name:ex.alternate,track:ex.alternateTrack??ex.track}:ex;
       next.setLogs[exName]=makeSetLogsForExercise(selected,ex.__overrideSets);
+      next.exerciseIdentity[exName]=selected.name;delete next.exerciseFeedback[exName];
     }
     setLocal(next);void onSave(next);
+  }
+  function rateExercise(key:string,value:string){
+    const feedback={...local.exerciseFeedback};if(value)feedback[key]=value as Feedback;else delete feedback[key];
+    const next={...local,exerciseFeedback:feedback};setLocal(next);void onSave(next);
   }
   const coreAddon = (local.workoutKey === 'CORE' && weekNumber >= 5 && weekNumber <= 8) ? tpl.phase_addons?.["5-8"] : null;
 
@@ -249,20 +237,22 @@ function setWeight(exName: string, setIdx: number, val: string){
         </>
       )}
 
-      {local.quick15&&<div className="expressNote">Express: four compound movements and one core exercise, two working sets each. Rest as needed and stop or substitute if a movement hurts.</div>}
+      {local.quick15&&<div className="expressNote">Express: five complementary movements, two working sets each. Rest as needed and stop or substitute if a movement hurts.</div>}
 
       <div className="h2">Exercises</div>
       <div className="list">
         {applyModes(tpl.exercises).map((ex:any)=>{
           const selectedEx=activeExercise(ex);
+          const feedback=local.exerciseFeedback?.[ex.name]??'';
+          const advice=local.healthspanVersion&&!local.skipLogging?progressionAdvice({history:history??[],current:local,key:ex.name,identity:selectedEx.name,prescription:ex.prescription,track:selectedEx.track,unit:unit==='kg'?'kg':'lb',requiredSets:local.setLogs[ex.name]?.length??2}):null;
           return (
           <div key={ex.name} className="exercise">
             <div className="exerciseHeader">
               <div>
                 <div className="exerciseName">{selectedEx.name}</div>
                 <div className="badge">{local.quick15 ? String(ex.prescription).replace(/^\d+\s*[×x]/,'2×') : ex.prescription}</div>
-                {getPreviousSetSummary(ex.name) && <div className="previousSets"><strong>Last time:</strong> {getPreviousSetSummary(ex.name)}</div>}
-                {String(selectedEx.track || 'weight')==='weight' && getPreviousWeights(ex.name) && <div className="muted" style={{marginTop:4}}>{getLoadSuggestion(ex.name)}</div>}
+                {getPreviousSetSummary(ex.name,selectedEx.name) && <div className="previousSets"><strong>Last time:</strong> {getPreviousSetSummary(ex.name,selectedEx.name)}</div>}
+                {advice&&<div className={advice.kind==='progress'?'progressionHint readyHint':'progressionHint'}>{advice.text}</div>}
               </div>
               <button className="smallBtn primary" onClick={()=>markExerciseDone(ex.name)}>Mark done</button>
             </div>
@@ -300,9 +290,10 @@ function setWeight(exName: string, setIdx: number, val: string){
                         );
                       }
 
-                      if (track==='time') {
+                      if (track==='time'||track==='carry') {
                         return (
                           <div className="row">
+                            {track==='carry'&&<label>Weight per hand<input aria-label="Carry weight per hand" className="input" inputMode="decimal" placeholder={unit} value={setLog.weight??''} onChange={e=>setWeight(ex.name,setLog.setIndex,e.target.value)}/></label>}
                             <input
                               className="input"
                               inputMode="numeric"
@@ -317,7 +308,7 @@ function setWeight(exName: string, setIdx: number, val: string){
 
                       return (
                         <div className="setInputs">
-                          <label><span>Weight</span><input className="input" inputMode="decimal" placeholder={unit} value={setLog.weight ?? ''} onChange={(e)=>setWeight(ex.name, setLog.setIndex, e.target.value)} /></label>
+                          <label><span>{/dumbbell|goblet/i.test(selectedEx.name)?'Weight per dumbbell':'Weight'}</span><input className="input" inputMode="decimal" placeholder={unit} value={setLog.weight ?? ''} onChange={(e)=>setWeight(ex.name, setLog.setIndex, e.target.value)} /></label>
                           <label><span>Reps</span><input className="input" inputMode="numeric" placeholder="reps" value={setLog.reps ?? ''} onChange={(e)=>setReps(ex.name, setLog.setIndex, e.target.value)} /></label>
                         </div>
                       );
@@ -327,6 +318,7 @@ function setWeight(exName: string, setIdx: number, val: string){
                 </div>
               ))}
             </div>
+            {local.healthspanVersion&&!local.skipLogging&&<label className="feedbackLabel">How did this exercise feel?<select aria-label={`Effort for ${selectedEx.name}`} className="input" value={feedback} onChange={e=>rateExercise(ex.name,e.target.value)}><option value="">Not rated</option><option value="ready">Comfortable · 2–3 reps / time in reserve</option><option value="easy">Easy · plenty in reserve</option><option value="hard">Hard · little or no reserve</option><option value="pain">Pain or discomfort</option></select></label>}
           </div>
         )})}
       </div>
