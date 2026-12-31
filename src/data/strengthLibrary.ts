@@ -1,6 +1,6 @@
 export type StrengthLevel = 1|2|3|4|5;
 export type GymMode = 'home'|'gym';
-type TrackingType = 'weight'|'reps'|'time';
+type TrackingType = 'weight'|'reps'|'time'|'carry';
 type Exercise = {name:string;prescription:string;track:TrackingType;cues?:string[];alternate?:string;alternateTrack?:TrackingType};
 type Workout = {title:string;description:string;warmup:string[];cooldown:string[];exercises:Exercise[]};
 
@@ -74,4 +74,25 @@ export function getExpressStrengthWorkout(level:number,key:'A'|'B',mode:GymMode)
   return workout(level,key,mode,'Full-body strength and core. Keep 2–3 good reps in reserve; choose a comfortable load and rest as needed.',[
     ...full.exercises.slice(0,3).map(e=>({...e,prescription:e.prescription.replace(/^\d+\s*[×x]/,'2×')})),extra,core
   ]);
+}
+
+// Healthspan programme: preserve the legacy library for older logged sessions.
+export function getHealthspanWorkout(level:number,key:'A'|'B',mode:GymMode,express:boolean,variation=0):Workout {
+  const home=mode==='home',sets=express?2:3,main=`${sets}×8–12`,side=`${sets}×8–12/side`,rotation=variation%2===1;
+  const withAlt=(name:string,prescription:string,track:TrackingType,alternate:string,alternateTrack:TrackingType=track,cues:string[]=[]):Exercise=>({...ex(name,prescription,track,cues),alternate,alternateTrack});
+  const exercises=key==='A'?[
+    withAlt(home?(level>=4?'Double-Dumbbell Front Squat':'Goblet Squat'):'Back Squat',main,'weight',home?'Dumbbell Box Squat':'Leg Press','weight',['Use a comfortable depth.']),
+    withAlt(home?(rotation?'Incline Dumbbell Press':'Dumbbell Bench Press'):(rotation?'Incline Dumbbell Press':'Barbell Bench Press'),main,'weight',home?'Dumbbell Floor Press':'Machine Chest Press','weight'),
+    withAlt('Seated Cable Row',main,'weight','Chest-Supported Dumbbell Row','weight'),
+    withAlt(home?'Dumbbell Romanian Deadlift':'Barbell Romanian Deadlift',main,'weight','Cable Pull-Through','weight',['Hinge through the hips, stop before discomfort.']),
+    withAlt(rotation?'Dead Bug':'Pallof Press','2×8–12/side',rotation?'reps':'weight',rotation?'Bird Dog':'Resistance-Band Pallof Press','reps')
+  ]:[
+    withAlt(rotation?'Supported Reverse Lunge':'Low Step-Up',side,'weight','Supported Split Squat','weight',['Use support and a comfortable height.']),
+    withAlt(level<=2?'Lat Pulldown':level===3?'Band-Assisted Pull-Up':'Pull-Up',level<=2?main:`${sets}×3–8`,level<=2?'weight':'reps',level<=2?'Kneeling Band Lat Pulldown':'Lat Pulldown',level<=2?'reps':'weight'),
+    withAlt('Seated Dumbbell Overhead Press',main,'weight','Half-Kneeling Band Press','reps'),
+    withAlt(rotation?'Dumbbell Glute Bridge':'Dumbbell Hip Thrust',main,'weight',rotation?'Hip Thrust':'Glute Bridge','weight'),
+    {...withAlt("Farmer's Carry",'2×30–45 sec','time',"Farmer's Hold",'time',['Use a safe clear path; breathe normally.']),track:'carry' as TrackingType,alternateTrack:'carry' as TrackingType}
+  ];
+  const result=workout(level,key,mode,'Train the major movement patterns with controlled form, leaving 2–3 good reps in reserve. Rest as needed.',exercises);
+  return {...result,warmup:['3 min easy movement','5 comfortable squats and hip hinges','5 easy wall or bench push-ups','20 sec single-leg balance per side near support']};
 }

@@ -1,6 +1,6 @@
 import program from '../data/program.json';
 import type { ISODate, WorkoutKey } from './db';
-import { getStrengthWorkout, getExpressStrengthWorkout, type GymMode } from '../data/strengthLibrary';
+import { getStrengthWorkout, getExpressStrengthWorkout, getHealthspanWorkout, type GymMode } from '../data/strengthLibrary';
 import { getCoreWorkout } from '../data/coreLibrary';
 
 const DOW_MAP: Record<string, number> = { SU:0, MO:1, TU:2, WE:3, TH:4, FR:5, SA:6 };
@@ -70,7 +70,7 @@ function plannedIndexSinceStart(startISO: ISODate, iso: ISODate, target: number[
   return count;
 }
 
-export function workoutTemplate(weekNumber: number, key: WorkoutKey, strengthLevel=1, gymMode:GymMode='home', coreVariant:'A'|'B'='A',express=false){
+export function workoutTemplate(weekNumber: number, key: WorkoutKey, strengthLevel=1, gymMode:GymMode='home', coreVariant:'A'|'B'='A',express=false,healthspan=false,variation=0){
   const p:any = program as any;
 
   if (key==='CORE') {
@@ -79,6 +79,7 @@ export function workoutTemplate(weekNumber: number, key: WorkoutKey, strengthLev
 
   if (key==='GLUTE') return p.templates.GLUTE_ACCESSORY;
   if (key==='PILATES') return p.templates.PILATES_UPPER;
+  if(healthspan)return getHealthspanWorkout(strengthLevel,key as 'A'|'B',gymMode,express,variation);
   return (express?getExpressStrengthWorkout:getStrengthWorkout)(strengthLevel, key as 'A'|'B', gymMode);
 }
 
