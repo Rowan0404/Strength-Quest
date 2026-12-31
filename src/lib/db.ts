@@ -68,11 +68,12 @@ export type Settings = {
   weeklyStrengthGoal?: number;
   weeklyCoreGoal?: number;
   weeklyWalkGoal?: number;
+  movementGoalMinPerWeek?: number;
   weeklyCycleGoal?: number;
   weeklyStretchGoal?: number;
-  categoryPauseUntil?: Partial<Record<'strength'|'core'|'cardio'|'stretch',ISODate>>;
-  categoryPaused?: Partial<Record<'strength'|'core'|'cardio'|'stretch',boolean>>;
-  categoryPauseHistory?: {category:'strength'|'core'|'cardio'|'stretch';startISO:ISODate;endISO?:ISODate}[];
+  categoryPauseUntil?: Partial<Record<'strength'|'core'|'cardio'|'stretch'|'movement',ISODate>>;
+  categoryPaused?: Partial<Record<'strength'|'core'|'cardio'|'stretch'|'movement',boolean>>;
+  categoryPauseHistory?: {category:'strength'|'core'|'cardio'|'stretch'|'movement';startISO:ISODate;endISO?:ISODate}[];
   trackIronB12?: boolean;
   trackOcp?: boolean;
   trackCreatine?: boolean;
@@ -139,12 +140,13 @@ export type FoodCacheEntry = {
   savedAt: number;
 };
 
-export type CardioType = 'walk'|'incline_walk'|'bike'|'other';
+export type CardioType = 'walk'|'incline_walk'|'bike'|'other'|'walking_pad'|'dance';
 
 export type CardioLog = {
   id: string;
   isoDate: ISODate;
   type: CardioType;
+  intensity?: 'light'|'moderate'|'vigorous';
   minutes: number;
   note?: string;
   createdAt: number;
@@ -258,9 +260,9 @@ export async function getSettings(): Promise<Settings> {
     restDayTargets: DEFAULT_REST,
     strengthDayTargets: DEFAULT_STRENGTH,
     usdaApiKey: '',
-    cardioGoalMinPerWeek: 150,
-    sustainableGoalsVersion: 2,
-    weeklyStrengthGoal: 2, weeklyCoreGoal: 2, weeklyWalkGoal: 2, weeklyCycleGoal: 2, weeklyStretchGoal: 4,
+    cardioGoalMinPerWeek: 60,
+    sustainableGoalsVersion: 3,
+    movementGoalMinPerWeek:300, weeklyStrengthGoal: 2, weeklyCoreGoal: 0, weeklyWalkGoal: 2, weeklyCycleGoal: 2, weeklyStretchGoal: 0,
     categoryPauseUntil:{},categoryPaused:{},categoryPauseHistory:[],trackIronB12:true,trackOcp:true,trackCreatine:true,hipThrustGoalWeight:135,progressStartDateISO:startMonday
   };
 
@@ -304,10 +306,10 @@ export async function getSettings(): Promise<Settings> {
     timezone: String(migrated.timezone ?? defaults.timezone ?? 'America/Halifax')
   };
   merged.weeklyStrengthGoal = Number(migrated.weeklyStrengthGoal ?? 2);
-  merged.weeklyCoreGoal = Number(migrated.weeklyCoreGoal ?? 2);
+  merged.weeklyCoreGoal = Number(migrated.weeklyCoreGoal ?? 0);
   merged.weeklyWalkGoal = Number(migrated.weeklyWalkGoal ?? 2);
   merged.weeklyCycleGoal = Number(migrated.weeklyCycleGoal ?? 2);
-  merged.weeklyStretchGoal = Number(migrated.weeklyStretchGoal ?? 4);
+  merged.weeklyStretchGoal = Number(migrated.weeklyStretchGoal ?? 0);
   merged.categoryPauseUntil = migrated.categoryPauseUntil ?? {};
   merged.categoryPaused = migrated.categoryPaused ?? {};
   merged.categoryPauseHistory = migrated.categoryPauseHistory ?? [];
@@ -326,6 +328,14 @@ export async function getSettings(): Promise<Settings> {
   if ((migrated.sustainableGoalsVersion ?? 0) < 2) {
     merged.cardioGoalMinPerWeek = 150;
     merged.sustainableGoalsVersion = 2;
+  }
+
+  // Upgrade only legacy default targets; preserve custom values and every log.
+  if ((migrated.sustainableGoalsVersion ?? 0) < 3) {
+    if (merged.cardioGoalMinPerWeek === 150) merged.cardioGoalMinPerWeek = 60;
+    if (merged.weeklyCoreGoal === 2) merged.weeklyCoreGoal = 0;
+    if (merged.weeklyStretchGoal === 4) merged.weeklyStretchGoal = 0;
+    merged.sustainableGoalsVersion = 3;
   }
 
   if (JSON.stringify(merged) !== JSON.stringify(s)) {

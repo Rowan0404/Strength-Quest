@@ -4,7 +4,7 @@ import { isoWeekKeyNow } from './db';
 
 const DOW_MAP: Record<string, number> = { SU:0, MO:1, TU:2, WE:3, TH:4, FR:5, SA:6 };
 
-function isPlannedStrengthDay(iso: ISODate, days: ('TU'|'SA')[]): boolean {
+function isPlannedStrengthDay(iso: ISODate, days: Settings['strengthDaysOfWeek']): boolean {
   const dow = dayOfWeekISO(iso);
   return days.map(d=>DOW_MAP[d]).includes(dow);
 }
@@ -60,7 +60,7 @@ export function updateStreakOnStrengthCompletion(opts: {
   return next;
 }
 
-function previousPlannedDate(iso: ISODate, days: ('TU'|'SA')[]): ISODate {
+function previousPlannedDate(iso: ISODate, days: Settings['strengthDaysOfWeek']): ISODate {
   let cur = addDaysISO(iso, -1);
   for (let i=0;i<14;i++){
     if (isPlannedStrengthDay(cur, days)) return cur;

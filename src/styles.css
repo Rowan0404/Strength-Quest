@@ -575,3 +575,13 @@ body{
 .taskCard.due{ border-color: rgba(255,190,60,0.35); box-shadow: 0 0 0 1px rgba(255,190,60,0.12) inset; }
 
 .heroGlow{ box-shadow: 0 0 0 1px rgba(255,140,180,0.12) inset, 0 18px 40px rgba(0,0,0,0.16); }
+
+
+/* Three primary goals, optional extras remain separate. */
+.weeklyBuckets{grid-template-columns:1fr}
+.weeklyBucket{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.weeklyBucket>.smallBtn{width:auto;grid-column:2;grid-row:1}
+.weeklyBucket .weeklyStatCard{grid-column:1;grid-row:1}
+.historyHeader,.historyRow{grid-template-columns:150px repeat(8,minmax(90px,1fr));min-width:920px}
+.cardioBarFill.walking_pad{background:#389b7c}
+.cardioBarFill.dance{background:#b78acc}

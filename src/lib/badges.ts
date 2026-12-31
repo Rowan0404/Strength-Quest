@@ -1,4 +1,5 @@
 import type { SessionLog } from './db';
+import { aerobicMinutes } from './activityGoals';
 import type { CardioLog } from './db';
 import { earnBadge, listBadges } from './db';
 
@@ -57,11 +58,11 @@ export async function evaluateBadges(opts:{
   if (maxWeek>=12 && strength.length>=24) await earnBadge('program_complete');
 
   // Weekly cardio goal (default 240) — if any ISO week meets/exceeds goal
-  const goal = Number(cardioGoalMinPerWeek || 240);
+  const goal = 240;
   const byWeek = new Map<string, number>();
   for (const c of cardio){
     const k = isoWeekKeyFromISO(c.isoDate);
-    byWeek.set(k, (byWeek.get(k)||0) + (c.minutes||0));
+    byWeek.set(k, (byWeek.get(k)||0) + aerobicMinutes(c));
   }
   for (const [_, mins] of byWeek.entries()){
     if (mins >= goal){
