@@ -11,7 +11,7 @@ export default function Session({ session, weekNumber, history, unit='lb', onCan
   onSave: (s:SessionLog)=>Promise<void>;
   onFinish: (s:SessionLog)=>Promise<void>;
 }){
-  const tpl:any = useMemo(()=> workoutTemplate(weekNumber, session.workoutKey, session.workoutKey==='CORE'?session.coreLevel:session.strengthLevel, session.gymMode,session.coreVariant), [weekNumber, session.workoutKey, session.strengthLevel, session.coreLevel, session.coreVariant, session.gymMode]);
+  const tpl:any = useMemo(()=> workoutTemplate(weekNumber, session.workoutKey, session.workoutKey==='CORE'?session.coreLevel:session.strengthLevel, session.gymMode,session.coreVariant,session.workoutLength==='express'), [weekNumber, session.workoutKey, session.strengthLevel, session.coreLevel, session.coreVariant, session.gymMode, session.workoutLength]);
   const [local, setLocal] = useState<SessionLog>(session);
 
   function getPreviousWeights(exName: string){
@@ -100,7 +100,7 @@ export default function Session({ session, weekNumber, history, unit='lb', onCan
 
     // quick 15: keep first 3 exercises and cap to 2 sets each
     if (local.quick15){
-      out = out.slice(0,3).map(ex=> ({...ex, __overrideSets: Math.min(2, (ex.__overrideSets ?? parsePrescription(ex.prescription||'').sets)) }));
+      out = out.map(ex=> ({...ex, __overrideSets: Math.min(2, (ex.__overrideSets ?? parsePrescription(ex.prescription||'').sets)) }));
     }
     return out;
   }
@@ -220,7 +220,7 @@ function setWeight(exName: string, setIdx: number, val: string){
       </div>
 
       <div style={{height:10}} />
-      <div className="row"><div className="pill teal">{local.workoutKey==='CORE'?'10-minute Core':local.quick15?'30-minute Express':'60-minute Full'}</div>{local.skipLogging&&<div className="pill orchid">Set logging off</div>}</div>
+      <div className="row"><div className="pill teal">{local.workoutKey==='CORE'?'10-minute Core':local.quick15?'30–35-minute Express':'60-minute Full'}</div>{local.skipLogging&&<div className="pill orchid">Set logging off</div>}</div>
 
       {coreAddon && (
         <div className="card" style={{marginTop:12}}>          <div className="h2" style={{marginTop:0}}>Phase 2 core add‑on</div>
@@ -249,7 +249,7 @@ function setWeight(exName: string, setIdx: number, val: string){
         </>
       )}
 
-      {local.quick15&&<div className="expressNote">Express uses the first three complementary movements with two working sets each.</div>}
+      {local.quick15&&<div className="expressNote">Express: four compound movements and one core exercise, two working sets each. Rest as needed and stop or substitute if a movement hurts.</div>}
 
       <div className="h2">Exercises</div>
       <div className="list">

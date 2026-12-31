@@ -61,3 +61,17 @@ export const strengthLibrary:Record<StrengthLevel,Record<'A'|'B',Record<GymMode,
 };
 
 export function getStrengthWorkout(level:number,key:'A'|'B',mode:GymMode){return strengthLibrary[Math.max(1,Math.min(5,level)) as StrengthLevel][key][mode];}
+
+
+export function getExpressStrengthWorkout(level:number,key:'A'|'B',mode:GymMode):Workout {
+  const full=getStrengthWorkout(level,key,mode);
+  const home=mode==='home';
+  const extra=key==='A'
+    ? ex(home?'Dumbbell Hip Thrust':'Barbell Hip Thrust','2×8–12')
+    : ex(home?'Reverse Lunge':'Leg Press','2×8–12');
+  const core=key==='A'?ex('Dead Bug','2×8/side','reps'):ex('Pallof Press','2×10/side');
+  // Keep the original level-specific main lifts and their history keys.
+  return workout(level,key,mode,'Full-body strength and core. Keep 2–3 good reps in reserve; choose a comfortable load and rest as needed.',[
+    ...full.exercises.slice(0,3).map(e=>({...e,prescription:e.prescription.replace(/^\d+\s*[×x]/,'2×')})),extra,core
+  ]);
+}
